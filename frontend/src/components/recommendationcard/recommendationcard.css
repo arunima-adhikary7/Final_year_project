@@ -1,0 +1,140 @@
+
+.recommendation-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+  background: #ffffff;
+  border: 1px solid #e5eee7;
+  border-radius: 20px;
+  box-shadow: 0 5px 20px rgba(35, 83, 49, 0.055);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.recommendation-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 13px 30px rgba(35, 83, 49, 0.11);
+}
+
+.recommendation-image {
+  display: block;
+  width: 100%;
+  height: 210px;
+  object-fit: cover;
+  background: #edf5ef;
+  transition: transform 0.4s ease;
+}
+
+.recommendation-card:hover .recommendation-image {
+  transform: scale(1.025);
+}
+
+.card-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 21px;
+}
+
+.card-content h3 {
+  margin: 0;
+  color: #193e2d;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.card-details {
+  margin: 8px 0 18px;
+  color: #819087;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.recommendation-reason {
+  flex: 1;
+  min-height: 105px;
+  padding: 16px;
+  background: #f0f8f2;
+  border: 1px solid #e6f1e8;
+  border-radius: 14px;
+}
+
+.reason-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #25834d;
+  font-size: 13px;
+}
+
+.reason-heading svg {
+  flex-shrink: 0;
+}
+
+.recommendation-reason p {
+  margin: 11px 0 0;
+  color: #65786b;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.card-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 19px;
+}
+
+.feedback-button {
+  flex: 1;
+  min-height: 43px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  background: #ffffff;
+  border: 1px solid;
+  border-radius: 30px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.like-button {
+  color: #21844d;
+  border-color: #c6e6cf;
+}
+
+.like-button:hover,
+.like-button.selected {
+  background: #e8f7ec;
+  border-color: #8bc99d;
+}
+
+.dislike-button {
+  color: #df6262;
+  border-color: #f1d3d3;
+}
+
+.dislike-button:hover,
+.dislike-button.selected {
+  background: #fff0f0;
+  border-color: #e9aaaa;
+}
+
+.feedback-button:focus-visible {
+  outline: 3px solid #a5d6b3;
+  outline-offset: 3px;
+}
+
+@media (max-width: 650px) {
+  .recommendation-image {
+    height: 200px;
+  }
+
+  .card-content {
+    padding: 17px;
+  }
+}
