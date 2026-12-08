@@ -1,6 +1,7 @@
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+const API_URL = 'http://127.0.0.1:8000'
 const STORAGE_KEY = 'moodmate-chat-history'
 
 const welcomeMessage = {
@@ -18,6 +19,7 @@ const quickReplies = [
   "😌 Calm",
   "🤗 Just want to talk",
 ]
+
 const followUpReplies = {
   happy: [
     "Tell me what made my day special 😊",
@@ -50,61 +52,20 @@ const followUpReplies = {
     "Ask me a fun question 😊",
   ],
 }
-function getMoodKey(mood) {
-  if (mood.includes('Happy')) return 'happy'
-  if (mood.includes('Sad')) return 'sad'
-  if (mood.includes('Stressed')) return 'stressed'
-  if (mood.includes('Angry')) return 'angry'
-  if (mood.includes('Calm')) return 'calm'
+
+function getMoodKey(mood = '') {
+  const normalizedMood = mood.toLowerCase()
+
+  if (normalizedMood.includes('happy')) return 'happy'
+  if (normalizedMood.includes('sad')) return 'sad'
+  if (normalizedMood.includes('stress')) return 'stressed'
+  if (normalizedMood.includes('angry')) return 'angry'
+  if (normalizedMood.includes('fear')) return 'sad'
+  if (normalizedMood.includes('disgust')) return 'sad'
+  if (normalizedMood.includes('calm')) return 'calm'
+
   return 'talk'
 }
-function getReply(message) {
-  const text = message.toLowerCase()
-
-  if (
-    text.includes('sad') ||
-    text.includes('low') ||
-    text.includes('upset') ||
-    text.includes('down')
-  ) {
-    return "I'm sorry you're feeling this way. 💚 I'm here to listen without judging. Would you like to talk about what's on your mind, or find something comforting to do?"
-  }
-
-  if (
-    text.includes('stress') ||
-    text.includes('anxious') ||
-    text.includes('overwhelm')
-  ) {
-    return "Let's take a gentle breath together. 🌿 Would you like to talk about what's stressing you, try a breathing exercise, or take a little break?"
-  }
-
-  if (
-    text.includes('angry') ||
-    text.includes('frustrated') ||
-    text.includes('annoyed')
-  ) {
-    return "It sounds like something has bothered you. 💚 Want to tell me what happened? We can talk it through at your own pace."
-  }
-
-  if (text.includes('happy') || text.includes('excited')) {
-    return "I'm glad you're feeling happy! 😊 What's making your day special? We can celebrate it together or find something fun to do!"
-  }
-
-  if (text.includes('calm') || text.includes('peaceful') || text.includes('relaxed')) {
-    return "That sounds peaceful. 🌱 Would you like to enjoy this calm moment, listen to some relaxing music, or explore something you love?"
-  }
-
-  if (
-    text.includes('talk') ||
-    text.includes('hello') ||
-    text.includes('hi')
-  ) {
-    return "Hey! 💚 I'm glad you're here. We can talk about your day, your interests, or anything that's on your mind. What's been happening with you?"
-  }
-
-  return "I'm listening. 💚 Tell me a little more about that. How has it been making you feel?"
-}
-
 
 function createMessage(sender, text) {
   return {
@@ -146,84 +107,241 @@ function loadHistory() {
       }
     }
   } catch {
-    // Start a fresh conversation if saved history cannot be read.
+    // Start a fresh conversation.
   }
 
   return [{ ...welcomeMessage }]
 }
 
-export default function Chat() {
+export default function Chat({
+  initialMood = '',
+  initialConfidence = 0.85,
+}) {
   const [messages, setMessages] = useState(loadHistory)
   const [input, setInput] = useState('')
   const [isTyping, setIsTyping] = useState(false)
-  const [selectedMood, setSelectedMood] = useState('')
-  const [showFollowUps, setShowFollowUps] = useState(false)
 
- function clearChat() {
-  if (isTyping) return
+  const [selectedMood, setSelectedMood] = useState(initialMood)
+  const [showFollowUps, setShowFollowUps] = useState(Boolean(initialMood))
 
-  const confirmed = window.confirm(
-    'Are you sure you want to clear your conversation history?'
-  )
+  const messagesEndRef = useRef(null)
+  const proactiveStartedRef = useRef(false)
+  const requestLockRef = useRef(false)
 
-  if (confirmed) {
-    setMessages([
-      { ...welcomeMessage, timestamp: new Date().toISOString() },
-    ])
-    setInput('')
-    setSelectedMood('')
-    setShowFollowUps(false)
-    localStorage.removeItem(STORAGE_KEY)
-  }
-}
+  // Keep the latest messages available to API requests.
+  const messagesRef = useRef(messages)
 
-  // Save conversation history whenever messages change.
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
+
+  // Save chat history.
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(messages))
     } catch {
-      // Chat can still work if browser storage is unavailable.
+      // Storage may be unavailable.
     }
   }, [messages])
 
- 
-function sendMessage(message = input, moodForFollowUps = selectedMood) {
-  const trimmedMessage = message.trim()
+  // Scroll to latest message.
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: 'smooth',
+    })
+  }, [messages, isTyping])
 
-  if (!trimmedMessage || isTyping) return
-
-  const userMessage = createMessage('user', trimmedMessage)
-
-  setMessages((previous) => [...previous, userMessage])
-  setInput('')
-  setIsTyping(true)
-
-  // Simulate the assistant thinking before replying.
-  setTimeout(() => {
-    const aiMessage = createMessage(
-      'ai',
-      getReply(trimmedMessage)
-    )
-
-    setMessages((previous) => [...previous, aiMessage])
-    setIsTyping(false)
-
-    if (moodForFollowUps) {
-      setShowFollowUps(true)
+  // Convert local messages into Gemini conversation history.
+  function getApiHistory(history) {
+    return history.slice(-12).map((message) => ({
+      role: message.sender === 'ai' ? 'model' : 'user',
+      text: message.text,
+    }))
   }
-  }, 1000)
-}
+
+  // Send a request to the FastAPI Gemini endpoint.
+  async function callMoodMateAPI({
+    message = null,
+    mood = selectedMood || initialMood || 'unknown',
+    confidence = initialConfidence,
+    history = messagesRef.current,
+    proactive = false,
+  }) {
+    const response = await fetch(`${API_URL}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        user_message: message,
+        detected_emotion: mood,
+        confidence,
+        history: getApiHistory(history),
+        is_proactive_checkin: proactive,
+      }),
+    })
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(data.detail || 'Chat request failed')
+    }
+
+    if (!data.reply) {
+      throw new Error('MoodMate returned an empty response')
+    }
+
+    return data.reply
+  }
+
+  // Automatically start a gentle check-in for negative expressions.
+  async function triggerProactiveCheckin(mood) {
+    if (requestLockRef.current) return
+
+    requestLockRef.current = true
+    setIsTyping(true)
+
+    try {
+      const reply = await callMoodMateAPI({
+        mood,
+        confidence: initialConfidence,
+        history: messagesRef.current,
+        proactive: true,
+      })
+
+      const aiMessage = createMessage('ai', reply)
+
+      setMessages((previous) => [...previous, aiMessage])
+    } catch (error) {
+      console.error('Proactive check-in failed:', error)
+
+      setMessages((previous) => [
+        ...previous,
+        createMessage(
+          'ai',
+          "Hey, I'm here whenever you'd like to talk. 💚 Take your time."
+        ),
+      ])
+    } finally {
+      requestLockRef.current = false
+      setIsTyping(false)
+    }
+  }
+
+  // Handle mood received from camera navigation.
+  useEffect(() => {
+    if (!initialMood) return
+
+    setSelectedMood(initialMood)
+    setShowFollowUps(true)
+
+    if (proactiveStartedRef.current) return
+
+    const normalizedMood = initialMood.toLowerCase()
+
+    const needsConsoling = [
+      'sad',
+      'angry',
+      'fear',
+      'disgust',
+      'stress',
+    ].some((mood) => normalizedMood.includes(mood))
+
+    if (needsConsoling) {
+      proactiveStartedRef.current = true
+      triggerProactiveCheckin(initialMood)
+    }
+  }, [initialMood])
+
+  // Send a normal user message to Gemini.
+  async function sendMessage(
+    message = input,
+    moodForFollowUps = selectedMood
+  ) {
+    const trimmedMessage = message.trim()
+
+    if (!trimmedMessage || requestLockRef.current) return
+
+    requestLockRef.current = true
+
+    const userMessage = createMessage('user', trimmedMessage)
+
+    const updatedHistory = [
+      ...messagesRef.current,
+      userMessage,
+    ]
+
+    messagesRef.current = updatedHistory
+    setMessages(updatedHistory)
+    setInput('')
+    setIsTyping(true)
+
+    try {
+      const reply = await callMoodMateAPI({
+        message: trimmedMessage,
+        mood: moodForFollowUps || initialMood || 'unknown',
+        confidence: initialConfidence,
+        history: updatedHistory.slice(0, -1),
+      })
+
+      const aiMessage = createMessage('ai', reply)
+
+      setMessages((previous) => [
+        ...previous,
+        aiMessage,
+      ])
+
+      if (moodForFollowUps) {
+        setShowFollowUps(true)
+      }
+    } catch (error) {
+      console.error('Chat error:', error)
+
+      setMessages((previous) => [
+        ...previous,
+        createMessage(
+          'ai',
+          "I'm having trouble connecting to my brain right now, but I'm still here with you. 💚 Please check whether the backend server is running."
+        ),
+      ])
+    } finally {
+      requestLockRef.current = false
+      setIsTyping(false)
+    }
+  }
 
   function handleSubmit(event) {
     event.preventDefault()
     sendMessage()
   }
 
- 
+  function clearChat() {
+    if (requestLockRef.current) return
+
+    const confirmed = window.confirm(
+      'Are you sure you want to clear your conversation history?'
+    )
+
+    if (confirmed) {
+      const freshMessages = [
+        { ...welcomeMessage, timestamp: new Date().toISOString() },
+      ]
+
+      messagesRef.current = freshMessages
+      setMessages(freshMessages)
+      setInput('')
+      setSelectedMood('')
+      setShowFollowUps(false)
+
+      proactiveStartedRef.current = true
+
+      localStorage.removeItem(STORAGE_KEY)
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[#f0f7f1] text-slate-800">
-     <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 py-5 sm:px-6">
-
+      <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 py-5 sm:px-6">
 
         {/* Chat heading */}
         <section className="py-6">
@@ -239,36 +357,46 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
             Share what's on your mind. We'll take things one
             conversation at a time.
           </p>
+
+          {initialMood && (
+            <p className="mt-3 text-sm font-medium text-green-700">
+              Detected facial expression: {initialMood}
+            </p>
+          )}
         </section>
 
         {/* Chat window */}
         <main className="flex flex-1 flex-col overflow-hidden rounded-3xl border border-green-100 bg-white shadow-sm">
 
-          
-<div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-xl">
-    🤗
-  </div>
+          {/* Chat header */}
+          <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 text-xl">
+              🤗
+            </div>
 
-  <div className="min-w-0 flex-1">
-    <h3 className="font-semibold">MoodMate Assistant</h3>
-    <p className="text-xs text-slate-500">
-      {isTyping ? 'Thinking of a response...' : 'A little space just for you'}
-    </p>
-  </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-semibold">
+                MoodMate Assistant
+              </h3>
 
-  <button
-    type="button"
-    onClick={clearChat}
-    disabled={isTyping || messages.length === 0}
-    className="shrink-0 rounded-lg border border-green-200 px-3 py-2 text-sm font-medium text-green-700 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-40"
-  >
-    Clear Chat
-  </button>
-</div>
+              <p className="text-xs text-slate-500">
+                {isTyping
+                  ? 'Thinking of a response...'
+                  : 'A little space just for you'}
+              </p>
+            </div>
 
+            <button
+              type="button"
+              onClick={clearChat}
+              disabled={isTyping || messages.length === 0}
+              className="shrink-0 rounded-lg border border-green-200 px-3 py-2 text-sm font-medium text-green-700 transition hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Clear Chat
+            </button>
+          </div>
 
-          {/* Messages and timestamps */}
+          {/* Messages */}
           <div
             className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6"
             aria-live="polite"
@@ -309,7 +437,7 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
               </div>
             ))}
 
-            {/* Animated typing indicator */}
+            {/* Typing indicator */}
             {isTyping && (
               <div
                 className="flex justify-start"
@@ -321,6 +449,7 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
                     <span className="text-xs text-green-700">
                       MoodMate is typing
                     </span>
+
                     <span className="flex gap-1 pl-1">
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-green-500" />
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-green-500 [animation-delay:150ms]" />
@@ -330,29 +459,33 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
                 </div>
               </div>
             )}
+
+            <div ref={messagesEndRef} />
           </div>
-            {/* Mood-based follow-up options */}
-            {showFollowUps && selectedMood && (
+
+          {/* Follow-up options */}
+          {showFollowUps && selectedMood && (
             <div className="border-t border-green-100 px-4 py-4 sm:px-6">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-green-700">
-            What would help you right now?
-            </p>
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-green-700">
+                What would help you right now?
+              </p>
 
               <div className="flex flex-wrap gap-2">
                 {followUpReplies[getMoodKey(selectedMood)].map((option) => (
-                 <button
-                  key={option}
-                  type="button"
-                  disabled={isTyping}
-                  onClick={() => sendMessage(option)}
-                  className="rounded-full border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 transition hover:border-green-500 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-300 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                 {option}
-               </button>
-              ))}
+                  <button
+                    key={option}
+                    type="button"
+                    disabled={isTyping}
+                    onClick={() => sendMessage(option)}
+                    className="rounded-full border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 transition hover:border-green-500 hover:bg-green-100 focus:outline-none focus:ring-2 focus:ring-green-300 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
             </div>
-           </div>
           )}
+
           {/* Quick replies */}
           <div className="border-t border-slate-100 px-4 pt-4 sm:px-6">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -368,13 +501,13 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
                   onClick={() => {
                     setSelectedMood(reply)
                     setShowFollowUps(false)
-                     sendMessage(reply, reply)
+                    sendMessage(reply, reply)
                   }}
                   className={`rounded-full border px-3 py-2 text-sm transition focus:outline-none focus:ring-2 focus:ring-green-300 disabled:cursor-not-allowed disabled:opacity-40 ${
-                   selectedMood === reply
-                 ? 'border-green-700 bg-green-700 text-white shadow-sm'
-                : 'border-green-200 bg-white text-green-800 hover:border-green-500 hover:bg-green-50'
-                }`}
+                    selectedMood === reply
+                      ? 'border-green-700 bg-green-700 text-white shadow-sm'
+                      : 'border-green-200 bg-white text-green-800 hover:border-green-500 hover:bg-green-50'
+                  }`}
                 >
                   {reply}
                 </button>
@@ -382,7 +515,7 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
             </div>
           </div>
 
-          {/* Message input */}
+          {/* Input */}
           <form
             onSubmit={handleSubmit}
             className="flex items-center gap-3 p-4 sm:p-6"
@@ -412,9 +545,9 @@ function sendMessage(message = input, moodForFollowUps = selectedMood) {
         </main>
 
         <p className="py-4 text-center text-xs leading-5 text-slate-400">
-  Your feelings matter. MoodMate offers supportive conversation,
-  not medical diagnosis.
-</p>
+          Your feelings matter. MoodMate offers supportive conversation,
+          not medical diagnosis.
+        </p>
       </div>
     </div>
   )

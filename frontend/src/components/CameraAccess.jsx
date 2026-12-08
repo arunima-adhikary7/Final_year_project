@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { analyzeEmotion } from "../services/emotionApi";
-
+import { useNavigate } from "react-router-dom";
 export default function CameraAccess() {
+  const navigate = useNavigate();
   // Camera references
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -149,6 +150,14 @@ export default function CameraAccess() {
         cameraSessionRef.current === currentSession
       ) {
         setPrediction(result);
+
+if (result.faces_detected > 0 && result.predictions?.length > 0) {
+  navigate("/conversation", {
+    state: {
+      mood: result.predictions[0].emotion,
+    },
+  });
+}
       }
     } catch (err) {
       console.error("Emotion scanning error:", err);
