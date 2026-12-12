@@ -149,15 +149,33 @@ export default function CameraAccess() {
         cameraActiveRef.current &&
         cameraSessionRef.current === currentSession
       ) {
-        setPrediction(result);
+        const predictions = Array.isArray(result.predictions)
+          ? result.predictions
+          : [];
+        const emotion = result.emotion ?? predictions[0]?.emotion;
+        const confidence =
+          result.confidence ?? predictions[0]?.confidence ?? 0;
 
-if (result.faces_detected > 0 && result.predictions?.length > 0) {
-  navigate("/conversation", {
-    state: {
-      mood: result.predictions[0].emotion,
-    },
-  });
-}
+        setPrediction({
+          ...result,
+          faces_detected:
+            result.faces_detected ?? (emotion ? 1 : 0),
+          predictions:
+            predictions.length > 0
+              ? predictions
+              : emotion
+              ? [{ emotion, confidence }]
+              : [],
+        });
+
+        if (emotion) {
+          navigate("/conversation", {
+            state: {
+              mood: emotion,
+              confidence,
+            },
+          });
+        }
       }
     } catch (err) {
       console.error("Emotion scanning error:", err);

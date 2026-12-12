@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .emotion_service import analyze_image
 from .ollama_service import check_ollama, get_moodmate_response, MODEL_NAME
-
+from .ollama_service import generate_mood_checkin
 app = FastAPI(
     title="MoodMate AI Backend",
     description="Emotion Recognition and AI Companion",
@@ -43,7 +43,6 @@ async def health():
         "emotion": latest_emotion
     }
 
-
 @app.post("/analyze-emotion")
 async def analyze_emotion(image: UploadFile = File(...)):
     if not image.content_type or not image.content_type.startswith("image/"):
@@ -69,24 +68,39 @@ async def analyze_emotion(image: UploadFile = File(...)):
                 emotion = predictions[0].get("emotion")
                 confidence = predictions[0].get("confidence", confidence)
 
-        if emotion:
-            confidence = float(confidence)
-            confidence = confidence / 100 if confidence > 1 else confidence
+        if not emotion:
+            raise ValueError("No emotion detected")
 
-            latest_emotion.update({
-                "emotion": str(emotion),
-                "confidence": max(0.0, min(1.0, confidence))
-            })
+        confidence = float(confidence)
+        confidence = confidence / 100 if confidence > 1 else confidence
+        confidence = max(0.0, min(1.0, confidence))
 
-        return result
+        latest_emotion.update({
+            "emotion": str(emotion),
+            "confidence": confidence
+        })
+
+        opening_message = await generate_mood_checkin(
+            emotion=str(emotion),
+            confidence=confidence
+        )
+
+        return {
+            "success": True,
+            "emotion": str(emotion),
+            "confidence": confidence,
+            "opening_message": opening_message
+        }
 
     except ValueError as error:
         raise HTTPException(400, str(error))
 
+    except (ConnectionError, TimeoutError, RuntimeError) as error:
+        raise HTTPException(503, str(error))
+
     except Exception as error:
         print("Emotion error:", repr(error))
         raise HTTPException(500, "Emotion detection failed")
-
 
 class Message(BaseModel):
     role: str

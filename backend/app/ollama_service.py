@@ -9,6 +9,40 @@ OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip(
 MODEL_NAME = os.getenv("OLLAMA_MODEL", "llama3.2:latest")
 
 
+async def generate_mood_checkin(emotion, confidence=0.0):
+    messages = [
+        {
+            "role": "system",
+            "content": """
+You are MoodMate, a warm and empathetic AI companion.
+
+Your task is to START the conversation after facial emotion detection.
+
+Rules:
+- Mention the detected emotion naturally in your opening message.
+- Ask the user a relevant, gentle question about how they are feeling.
+- Never claim that facial emotion detection is always correct.
+- Use phrases like 'You seem...', 'I noticed an expression that may suggest...'.
+- Do not assume the user actually feels that emotion.
+- Be warm, caring and conversational.
+- Keep the opening message to 1-2 sentences.
+- Do not give advice before understanding the situation.
+"""
+        },
+        {
+            "role": "user",
+            "content": f"""
+Detected emotion: {emotion}
+Detection confidence: {confidence:.0%}
+
+Generate MoodMate's first conversational question.
+"""
+        }
+    ]
+
+    return await generate_response(messages)
+
+
 async def check_ollama():
     try:
         async with httpx.AsyncClient(timeout=5) as http:
