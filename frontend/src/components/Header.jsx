@@ -70,7 +70,7 @@ export default function Header() {
 
           {/* Get Started */}
           <button
-            onClick={() => navigate("/signup")}
+            onClick={() => navigate("/register")}
             className="hidden rounded-full bg-[#527B61] px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-green-900/10 transition hover:-translate-y-0.5 hover:bg-[#3F654D] sm:block"
           >
             Get Started →

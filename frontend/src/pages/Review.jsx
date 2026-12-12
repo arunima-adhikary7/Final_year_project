@@ -73,7 +73,7 @@ export default function Review() {
   return (
     <div className="min-h-screen bg-[#f3f8f1] text-gray-800">
 
-      {/* Header */}
+      {/* Header
       <header className="bg-white border-b border-green-100 px-6 md:px-12 py-5">
         <div className="max-w-6xl mx-auto flex justify-between items-center">
           <div className="flex items-center gap-2">
@@ -89,7 +89,7 @@ export default function Review() {
             User Feedback
           </span>
         </div>
-      </header>
+      </header> */}
 
       <main className="max-w-6xl mx-auto px-5 md:px-8 py-10">
 
